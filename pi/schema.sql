@@ -1,4 +1,23 @@
-CREATE DATABASE shuusshzone;
-CREATE TABLE shuusshzone.readings (ts DATETIME, db FLOAT);
-CREATE USER 'qz'@'localhost' IDENTIFIED BY 'qz12345';
-GRANT SELECT, INSERT ON shuusshzone.* TO 'qz'@'localhost';
+CREATE DATABASE IF NOT EXISTS quietzone;
+USE quietzone;
+
+CREATE TABLE IF NOT EXISTS readings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  ts DATETIME NOT NULL,
+  db FLOAT NOT NULL,
+  pir TINYINT NOT NULL DEFAULT 0,
+  led TINYINT NOT NULL DEFAULT 0,
+  INDEX idx_ts (ts)
+);
+
+CREATE TABLE IF NOT EXISTS alerts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  ts DATETIME NOT NULL,
+  state VARCHAR(10) NOT NULL,
+  db FLOAT NOT NULL,
+  INDEX idx_ts (ts)
+);
+
+CREATE USER IF NOT EXISTS 'qz'@'localhost' IDENTIFIED BY 'qz12345';
+GRANT SELECT, INSERT ON quietzone.* TO 'qz'@'localhost';
+FLUSH PRIVILEGES;
