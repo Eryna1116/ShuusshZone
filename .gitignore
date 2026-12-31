@@ -1,0 +1,36 @@
+# Arduino
+build/
+*.hex
+*.elf
+*.bin
+*.map
+*.o
+*.d
+*.eep
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.egg-info/
+
+# Secrets / keys — NEVER commit
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.env
+secrets/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Logs
+*.log
+*.sql.gz
+grafana.db
