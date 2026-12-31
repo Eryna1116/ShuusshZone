@@ -1,60 +1,74 @@
-#!/usr/bin/env python3
-"""ShuusshZone serial -> MariaDB bridge.
+import json, time, pymysql
+from datetime import datetime, timezone
+import paho.mqtt.client as mqtt
 
-Reads the Arduino's USB serial output, parses the 'DB:xx.x' field,
-and inserts (UTC timestamp, dB) into MariaDB.
+BROKER = "172.22.165.45"
+PORT = 8883
+TOPIC = "quietzone/area1/reading"
+ALERT_TOPIC = "quietzone/area1/alert"
 
-Usage:
-    python3 bridge.py /dev/ttyACM0        # Linux
-    python3 bridge.py COM3                 # Windows
-"""
-import re
-import sys
-import time
-import serial
-import pymysql
+ON_DB = 48.0
+OFF_DB = 42.0
+HOLD_SEC = 10
 
-# ---- config ----
-SERIAL_PORT = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyACM0"
-BAUD = 9600
-DB_HOST = "localhost"
-DB_USER = "qz"
-DB_PASS = "qz12345"
-DB_NAME = "shuusshzone"
-# ----------------
+con = pymysql.connect(host="localhost", user="qz", password="qz12345",
+                      database="quietzone", autocommit=True)
 
-DB_RE = re.compile(r"DB:\s*(-?\d+(?:\.\d+)?)")
+alerting = False
+since = None
 
-con = pymysql.connect(host=DB_HOST, user=DB_USER, password=DB_PASS,
-                      database=DB_NAME, autocommit=True)
-
-def save(db):
-    con.ping(reconnect=True)
-    with con.cursor() as cur:
-        cur.execute("INSERT INTO readings VALUES (UTC_TIMESTAMP(), %s)", (db,))
-    print("saved", db)
-
-def main():
-    print(f"Reading {SERIAL_PORT} at {BAUD} baud...")
-    ser = serial.Serial(SERIAL_PORT, BAUD, timeout=2)
-    time.sleep(2)  # Uno resets on serial open
+def on_message(client, userdata, msg):
+    global alerting, since
     try:
-        while True:
-            line = ser.readline().decode("utf-8", errors="ignore").strip()
-            if not line:
-                continue
-            m = DB_RE.search(line)
-            if m:
-                try:
-                    save(float(m.group(1)))
-                except Exception as e:
-                    print("db insert error:", e)
-            else:
-                print("ignored:", line)
-    except KeyboardInterrupt:
-        print("\nstopped")
-    finally:
-        ser.close()
+        data = json.loads(msg.payload)
+        db  = float(data["db"])
+        pir = int(data.get("pir", 0))
+        led = int(data.get("led", 0))
+        ts  = datetime.fromisoformat(data.get("ts", datetime.now(timezone.utc).isoformat()))
 
-if __name__ == "__main__":
-    main()
+        con.ping(reconnect=True)
+        with con.cursor() as cur:
+            cur.execute(
+                "INSERT INTO readings (ts, db, pir, led) VALUES (%s, %s, %s, %s)",
+                (ts, db, pir, led)
+            )
+
+        now = time.time()
+        if not alerting:
+            if db > ON_DB:
+                if since is None:
+                    since = now
+                if now - since >= HOLD_SEC:
+                    alerting = True
+                    since = None
+                    with con.cursor() as cur:
+                        cur.execute(
+                            "INSERT INTO alerts (ts, state, db) VALUES (%s, %s, %s)",
+                            (ts, "ALERT", db)
+                        )
+                    client.publish(ALERT_TOPIC, "ALERT")
+                    print("ALERT triggered")
+            else:
+                since = None
+        else:
+            if db < OFF_DB:
+                alerting = False
+                with con.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO alerts (ts, state, db) VALUES (%s, %s, %s)",
+                        (ts, "CLEAR", db)
+                    )
+                client.publish(ALERT_TOPIC, "CLEAR")
+                print("ALERT cleared")
+    except Exception as e:
+        print("error:", e)
+
+client = mqtt.Client()
+client.tls_set(ca_certs="/etc/mosquitto/ca.crt")
+client.tls_insecure_set(True)
+client.username_pw_set("qzuser", "qzpass123")
+client.on_message = on_message
+client.connect(BROKER, PORT, 60)
+client.subscribe(TOPIC)
+print("bridge started, waiting for messages...")
+client.loop_forever()
