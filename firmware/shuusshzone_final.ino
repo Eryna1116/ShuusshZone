@@ -1,23 +1,26 @@
-// ShuusshZone: noise level monitor (Arduino Uno, no WiFi shield)
-// Sends dB numbers only, never audio. One line per 500 ms over USB serial.
+// ShuusshZone: noise level + presence monitor (Arduino Uno)
+// RGB LED shows sound level. White LED shows motion (PIR).
+// Sends dB numbers only, never audio.
 
 const int MIC = A0;
-const int PIN_R = 9, PIN_G = 10, PIN_B = 11;   // R back on D9 (no shield)
+const int PIR = 2;
+const int WHITE_LED = 4;
+const int PIN_R = 9, PIN_G = 10, PIN_B = 11;
 
-const bool  COMMON_ANODE = false;  // set true if the LED stays off
-const float OFFSET   = 20.0;       // calibration: adjust against a sound meter
-const float AMBER_DB = 35.0;       // green below this
-const float RED_DB   = 45.0;       // red at or above this
+const bool  COMMON_ANODE = false;
+const float OFFSET   = 20.0;
+const float AMBER_DB = 40.0;
+const float RED_DB   = 50.0;
 
-const unsigned long WINDOW_MS = 30;   // mic sample window
-const unsigned long PRINT_MS  = 500;  // print interval
-const unsigned long HOLD_MS   = 800;  // wait before each step down in colour
+const unsigned long WINDOW_MS = 30;
+const unsigned long PRINT_MS  = 500;
+const unsigned long HOLD_MS   = 500;
 
-// states: 2 = red, 1 = amber, 0 = green
 const char* NAMES[] = {"GREEN (quiet)", "AMBER (medium)", "RED (loud)"};
 
 int state = 0;
 unsigned long stateTime = 0;
+int lastMotion = 0;
 unsigned long lastPrint = 0;
 float dbSum = 0;
 int dbCount = 0;
@@ -38,7 +41,6 @@ void showState(int s) {
   }
 }
 
-// loudness swing (peak to peak) over one short window
 int readSwing() {
   int lo = 1023, hi = 0;
   unsigned long start = millis();
@@ -57,53 +59,62 @@ float toDb(int swing) {
 
 void setup() {
   Serial.begin(9600);
+  pinMode(PIR, INPUT);
+  pinMode(WHITE_LED, OUTPUT);
   pinMode(PIN_R, OUTPUT);
   pinMode(PIN_G, OUTPUT);
   pinMode(PIN_B, OUTPUT);
 
-  // startup colour test: red, green, blue
   setColour(255, 0, 0); delay(300);
   setColour(0, 255, 0); delay(300);
   setColour(0, 0, 255); delay(300);
   setColour(0, 0, 0);
+  digitalWrite(WHITE_LED, HIGH); delay(300);
+  digitalWrite(WHITE_LED, LOW);
 
-  Serial.println("ShuusshZone started.");
+  Serial.println("ShuusshZone started. PIR needs about 60 s to warm up.");
 }
 
 void loop() {
-  // 1. read the mic
   int swing = readSwing();
   float db = toDb(swing);
+  int motion = digitalRead(PIR);
 
-  // 2. colour the sound says right now
   int desired;
   if (db >= RED_DB)        desired = 2;
   else if (db >= AMBER_DB) desired = 1;
   else                     desired = 0;
 
-  // 3. rise instantly, step down one colour at a time after HOLD_MS
   if (desired >= state) {
     state = desired;
     stateTime = millis();
   } else if (millis() - stateTime >= HOLD_MS) {
-    state = state - 1;            // red to amber, amber to green
+    state = desired;
     stateTime = millis();
   }
   showState(state);
 
-  // 4. averages for the printed reading
+  digitalWrite(WHITE_LED, motion ? HIGH : LOW);
+
   dbSum += db;
   swingSum += swing;
   dbCount++;
 
-  // 5. regular print (bridge.py parses the DB: field)
+  if (motion != lastMotion) {
+    Serial.print("PIR changed: ");
+    Serial.println(motion ? "MOTION!" : "no motion");
+    lastMotion = motion;
+  }
+
   if (millis() - lastPrint >= PRINT_MS) {
     Serial.print("MIC swing: ");
     Serial.print(swingSum / dbCount);
     Serial.print(" | DB: ");
     Serial.print(dbSum / dbCount, 1);
     Serial.print(" | LED: ");
-    Serial.println(NAMES[state]);
+    Serial.print(NAMES[state]);
+    Serial.print(" | PIR: ");
+    Serial.println(motion ? "MOTION!" : "no motion");
 
     dbSum = 0; swingSum = 0; dbCount = 0;
     lastPrint = millis();
