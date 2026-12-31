@@ -63,3 +63,17 @@ bash pi/fake_sensor.sh
 
 # 5. Install Grafana
 bash pi/grafana_setup.sh
+
+## How to Run (on Raspberry Pi)
+
+Open 3 terminal windows on the Pi:
+
+**Terminal 1 — Start DB & MQTT, then Serial Publisher:**
+```bash
+sudo systemctl start mariadb mosquitto
+python3 ~/serial_pub.py
+
+python3 ~/bridge.py
+
+sudo systemctl status grafana-server
+
