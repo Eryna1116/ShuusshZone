@@ -66,14 +66,20 @@ bash pi/grafana_setup.sh
 
 ## How to Run (on Raspberry Pi)
 
-Open 3 terminal windows on the Pi:
+Open **3 terminal windows** on the Pi and run them in order:
 
-**Terminal 1 — Start DB & MQTT, then Serial Publisher:**
+### Terminal 1 — Database, MQTT Broker & Serial Publisher
 ```bash
+# Start MariaDB (database) and Mosquitto (MQTT broker) in the background
 sudo systemctl start mariadb mosquitto
+
+# Start the serial-to-MQTT publisher (reads Arduino USB, sends over TLS 8883)
+# Keep this terminal open while the project is running
 python3 ~/serial_pub.py
 
+# Start the MQTT subscriber that writes readings into MariaDB and checks alerts
+# Keep this terminal open while the project is running
 python3 ~/bridge.py
 
+# Verify Grafana dashboard service is running
 sudo systemctl status grafana-server
-
